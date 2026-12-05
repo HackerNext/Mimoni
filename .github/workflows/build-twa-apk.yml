@@ -1,0 +1,305 @@
+name: Build MiMoni TWA APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      pwa_url:
+        description: 'Live GitHub Pages URL (leave blank to auto-detect)'
+        required: false
+        default: ''
+      package_id:
+        description: 'Android Package ID'
+        required: false
+        default: 'io.github.hackernext.mimoni.twa'
+
+jobs:
+  build-twa:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Resolve PWA URL & Generate TWA Android Project
+        env:
+          INPUT_URL: ${{ github.event.inputs.pwa_url }}
+          PACKAGE_ID: ${{ github.event.inputs.package_id }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, shutil
+          from urllib.parse import urlparse
+
+          owner = os.environ["REPO_OWNER"].lower()
+          repo = os.environ["REPO_NAME"]
+          pkg = os.environ["PACKAGE_ID"].strip() or f"io.github.{owner}.mimoni.twa"
+          raw_url = os.environ["INPUT_URL"].strip()
+
+          if not raw_url:
+              if repo.lower() == f"{owner}.github.io":
+                  raw_url = f"https://{owner}.github.io/"
+              else:
+                  raw_url = f"https://{owner}.github.io/{repo}/"
+
+          if not raw_url.endswith("/"):
+              raw_url += "/"
+
+          parsed = urlparse(raw_url)
+          host = parsed.netloc
+          path_prefix = parsed.path or "/"
+          site_origin = f"{parsed.scheme}://{host}"
+
+          print(f"Building TWA for URL: {raw_url}")
+          print(f"Origin: {site_origin} | Package: {pkg}")
+
+          root = "twa-build"
+          app_main = os.path.join(root, "app", "src", "main")
+          res_dir = os.path.join(app_main, "res")
+          os.makedirs(os.path.join(res_dir, "values"), exist_ok=True)
+          os.makedirs(os.path.join(res_dir, "mipmap-xxxhdpi"), exist_ok=True)
+          os.makedirs(os.path.join(res_dir, "mipmap-xhdpi"), exist_ok=True)
+
+          # Copy existing PWA icons into Android mipmap folders
+          if os.path.exists("icons/icon-512.png"):
+              shutil.copy("icons/icon-512.png", os.path.join(res_dir, "mipmap-xxxhdpi", "ic_launcher.png"))
+              shutil.copy("icons/icon-512.png", os.path.join(res_dir, "mipmap-xxxhdpi", "ic_launcher_round.png"))
+          if os.path.exists("icons/icon-192.png"):
+              shutil.copy("icons/icon-192.png", os.path.join(res_dir, "mipmap-xhdpi", "ic_launcher.png"))
+              shutil.copy("icons/icon-192.png", os.path.join(res_dir, "mipmap-xhdpi", "ic_launcher_round.png"))
+
+          with open(os.path.join(root, "settings.gradle"), "w") as f:
+              f.write("""pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "MiMoniTWA"
+          include ':app'
+          """)
+
+          with open(os.path.join(root, "gradle.properties"), "w") as f:
+              f.write("android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2048m\n")
+
+          with open(os.path.join(root, "build.gradle"), "w") as f:
+              f.write("""plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          """)
+
+          with open(os.path.join(root, "app", "build.gradle"), "w") as f:
+              f.write(f"""plugins {{
+              id 'com.android.application'
+          }}
+
+          android {{
+              namespace '{pkg}'
+              compileSdk 34
+
+              defaultConfig {{
+                  applicationId '{pkg}'
+                  minSdk 23
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0.0'
+              }}
+
+              signingConfigs {{
+                  release {{
+                      storeFile file('../mimoni-twa.keystore')
+                      storePassword 'mimoni_twa_keypass'
+                      keyAlias 'mimoni'
+                      keyPassword 'mimoni_twa_keypass'
+                  }}
+              }}
+
+              buildTypes {{
+                  release {{
+                      minifyEnabled false
+                      signingConfig signingConfigs.release
+                  }}
+              }}
+
+              compileOptions {{
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }}
+          }}
+
+          dependencies {{
+              implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+          }}
+          """)
+
+          with open(os.path.join(res_dir, "values", "colors.xml"), "w") as f:
+              f.write("""<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="colorPrimary">#0B0D12</color>
+              <color name="navigationColor">#0B0D12</color>
+          </resources>
+          """)
+
+          with open(os.path.join(res_dir, "values", "strings.xml"), "w") as f:
+              f.write(f"""<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">MiMoni</string>
+              <string name="assetStatements" translatable="false"><![CDATA[
+                  [{{
+                      "relation": ["delegate_permission/common.handle_all_urls"],
+                      "target": {{
+                          "namespace": "web",
+                          "site": "{site_origin}"
+                      }}
+                  }}]
+              ]]></string>
+          </resources>
+          """)
+
+          with open(os.path.join(app_main, "AndroidManifest.xml"), "w") as f:
+              f.write(f"""<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@android:style/Theme.Translucent.NoTitleBar">
+
+                  <meta-data
+                      android:name="asset_statements"
+                      android:resource="@string/assetStatements" />
+
+                  <activity
+                      android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
+                      android:exported="true"
+                      android:label="@string/app_name">
+
+                      <meta-data
+                          android:name="android.support.customtabs.trusted.DEFAULT_URL"
+                          android:value="{raw_url}" />
+                      <meta-data
+                          android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR"
+                          android:resource="@color/colorPrimary" />
+                      <meta-data
+                          android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR"
+                          android:resource="@color/navigationColor" />
+                      <meta-data
+                          android:name="android.support.customtabs.trusted.SCREEN_ORIENTATION"
+                          android:value="portrait" />
+
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+
+                      <intent-filter android:autoVerify="true">
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data
+                              android:scheme="https"
+                              android:host="{host}"
+                              android:pathPrefix="{path_prefix}" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name="com.google.androidbrowserhelper.trusted.DelegationService"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                  </service>
+              </application>
+          </manifest>
+          """)
+          PYEOF
+
+      - name: Generate Release Keystore & Digital Asset Links
+        env:
+          PACKAGE_ID: ${{ github.event.inputs.package_id }}
+        run: |
+          keytool -genkeypair -v \
+            -keystore twa-build/mimoni-twa.keystore \
+            -alias mimoni \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass mimoni_twa_keypass \
+            -keypass mimoni_twa_keypass \
+            -dname "CN=MiMoni, OU=PWA, O=MiMoni, L=Srinagar, S=JK, C=IN"
+
+          SHA256=$(keytool -list -v \
+            -keystore twa-build/mimoni-twa.keystore \
+            -alias mimoni \
+            -storepass mimoni_twa_keypass | grep "SHA256:" | awk '{print $2}')
+
+          cat << EOF > twa-build/assetlinks.json
+          [
+            {
+              "relation": [
+                "delegate_permission/common.handle_all_urls"
+              ],
+              "target": {
+                "namespace": "android_app",
+                "package_name": "${PACKAGE_ID}",
+                "sha256_cert_fingerprints": [
+                  "${SHA256}"
+                ]
+              }
+            }
+          ]
+          EOF
+
+          {
+            echo "## MiMoni TWA APK Built Successfully"
+            echo ""
+            echo "### Your SHA-256 Fingerprint"
+            echo "\`${SHA256}\`"
+            echo ""
+            echo "### Ready-to-Paste \`assetlinks.json\`"
+            echo '```json'
+            cat twa-build/assetlinks.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build Signed Release APK
+        working-directory: twa-build
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          gradle assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk MiMoni-TWA-signed.apk
+
+      - name: Upload APK, Asset Links & Keystore
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiMoni-TWA-APK-Package
+          path: |
+            twa-build/MiMoni-TWA-signed.apk
+            twa-build/assetlinks.json
+            twa-build/mimoni-twa.keystore
+            
