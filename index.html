@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=11">
+  <link rel="stylesheet" href="./styles.css?v=12">
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
 </head>
 <body>
@@ -22,7 +22,7 @@
         <div class="brand-logo" aria-hidden="true">M</div>
         <div>
           <h1 class="brand-title">MiMoni</h1>
-          <p class="brand-subtitle" id="activeProfileLabel">Main Profile</p>
+          <p class="brand-subtitle" id="activeProfileLabel">Personal</p>
         </div>
       </div>
 
@@ -659,19 +659,33 @@
 
   <!-- RECONCILE BALANCE MODAL -->
   <div id="reconcileModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="onboarding-card">
-      <div class="modal-top-bar">
-        <h2>Reconcile Actual Balance</h2>
-        <button type="button" id="closeReconcileModalBtn" class="sheet-close-btn">✕</button>
+    <div class="onboarding-card reconcile-card">
+      <div class="modal-top-bar reconcile-header">
+        <div>
+          <h2>Reconcile Actual Balance</h2>
+          <p class="reconcile-sub">Match your app balance with your actual pocket balance.</p>
+        </div>
+        <button type="button" id="closeReconcileModalBtn" class="sheet-close-btn" aria-label="Close Reconcile">✕</button>
       </div>
-      <form id="reconcileForm">
+      <form id="reconcileForm" class="reconcile-form">
         <div class="input-group">
-          <select id="reconcilePocketSelect"><option value="BANK">Bank Pocket</option><option value="CASH">Cash Pocket</option></select>
+          <label for="reconcilePocketSelect">Pocket</label>
+          <div class="select-field-wrap">
+            <select id="reconcilePocketSelect">
+              <option value="BANK">Bank Pocket</option>
+              <option value="CASH">Cash Pocket</option>
+            </select>
+            <svg class="select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </div>
         </div>
         <div class="input-group">
+          <label for="reconcileActualInput">Exact Actual Balance</label>
           <input type="number" id="reconcileActualInput" step="0.01" placeholder="Enter exact balance" required>
         </div>
-        <div id="reconcileDiffPreview" class="reconcile-diff-preview">Difference: ₹0.00</div>
+        <div id="reconcileDiffPreview" class="reconcile-diff-preview">
+          <span class="reconcile-diff-label">Difference</span>
+          <strong id="reconcileDiffValue" class="reconcile-diff-value">₹0.00</strong>
+        </div>
         <button type="submit" class="primary-submit-btn tactile-btn">Auto-Log Difference</button>
       </form>
     </div>
@@ -696,7 +710,8 @@
             <h3>Appearance</h3>
             <p>Switch between Day and Night mode</p>
           </div>
-          <div class="day-night-switch" role="radiogroup" aria-label="Theme Mode">
+          <div class="day-night-switch" id="dayNightSwitch" role="radiogroup" aria-label="Theme Mode">
+            <span class="dn-slider" aria-hidden="true"></span>
             <button type="button" id="themeDayBtn" class="dn-pill tactile-btn" data-theme="light">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
               <span>Day</span>
@@ -708,21 +723,14 @@
           </div>
         </div>
 
-        <!-- 2. Modern User Profiles Hub (Renamable + Interactive Cards) -->
+        <!-- 2. Modern User Profiles Hub (Single-Instance Cards with Edit & Delete) -->
         <div class="settings-section profiles-hub-card">
           <div class="profiles-hub-top">
             <div>
               <h3>User Profiles</h3>
-              <p>Tap a profile to switch, or rename the active profile</p>
+              <p>Tap a profile to edit, switch, or delete</p>
             </div>
             <span id="profileCountBadge" class="tag-summary-pill">1 Profile</span>
-          </div>
-
-          <!-- Active Profile Inline Rename Bar -->
-          <div class="profile-rename-bar">
-            <div id="activeProfileAvatarSettings" class="profile-avatar-badge">M</div>
-            <input type="text" id="renameProfileInput" placeholder="Active profile name..." maxlength="28" autocomplete="off">
-            <button type="button" id="saveProfileNameBtn" class="profile-save-name-btn tactile-btn">Rename</button>
           </div>
 
           <!-- Interactive Profile Cards List -->
@@ -730,7 +738,7 @@
 
           <!-- Create New Profile Inline Bar -->
           <div class="new-profile-inline-row">
-            <input type="text" id="newProfileNameInput" placeholder="New profile name (e.g. Furqan, Home)..." maxlength="28" autocomplete="off">
+            <input type="text" id="newProfileNameInput" placeholder="New profile name (e.g. Work, Home)..." maxlength="28" autocomplete="off">
             <button type="button" id="createNewProfileBtn" class="new-profile-add-btn tactile-btn">+ Add Profile</button>
           </div>
         </div>
@@ -760,16 +768,15 @@
           <button type="button" id="factoryResetBtn" class="danger-btn tactile-btn">Wipe Active Profile</button>
         </div>
 
-        <div class="settings-version-footer">
-          MiMoni v11.0 • 100% Offline PWA Engine
-        </div>
+
       </div>
     </div>
   </div>
 
-  <script src="./app.js?v=11"></script>
+  <script src="./app.js?v=12"></script>
   <script>
-    if ('serviceWorker' in navigator) {
+    const isNativeCapacitor = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    if (!isNativeCapacitor && 'serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(err => console.warn(err));
       });

@@ -37,7 +37,8 @@ const state = {
   editingWalletTxId: null,
   editingPlannedId: null,
   selectedDetailIsWallet: false,
-  lastDeletedIsWallet: false
+  lastDeletedIsWallet: false,
+  expandedProfileId: null
 };
 
 /* --- SAFE BOOTLOADER --- */
@@ -148,7 +149,7 @@ function dbClearStoreSafe(storeName) {
 async function loadCurrentProfileData() {
   const allProfiles = await dbGetAllSafe('profiles');
   if (allProfiles.length === 0) {
-    const defProfile = { id: 'default', name: 'Main Profile', theme: 'dark' };
+    const defProfile = { id: 'default', name: 'Personal', theme: 'dark' };
     await dbPutSafe('profiles', defProfile);
     state.profiles = [defProfile];
   } else {
@@ -170,6 +171,8 @@ async function loadCurrentProfileData() {
   const themeMeta = document.getElementById('themeColorMeta');
   if (themeMeta) themeMeta.setAttribute('content', isLight ? '#F2F4F8' : '#0B0D12');
 
+  const dnSwitch = document.getElementById('dayNightSwitch');
+  if (dnSwitch) dnSwitch.classList.toggle('is-day', isLight);
   const dayBtn = document.getElementById('themeDayBtn');
   const nightBtn = document.getElementById('themeNightBtn');
   if (dayBtn && nightBtn) {
@@ -277,6 +280,12 @@ function ensureTagColor(tagName) {
   return newColor;
 }
 
+function findTagMetaInsensitive(tagName) {
+  const key = (tagName || 'General').trim().toLowerCase();
+  const matches = Object.values(state.tags).filter(t => (t.name || '').trim().toLowerCase() === key);
+  return matches.find(t => t.grouped) || matches[0] || null;
+}
+
 function detectUngroupedDuplicateTags() {
   const counts = {};
   const canonicalNames = {};
@@ -291,7 +300,7 @@ function detectUngroupedDuplicateTags() {
   for (const key of Object.keys(counts)) {
     if (counts[key] >= 2) {
       const displayName = canonicalNames[key];
-      const tagObj = state.tags[displayName] || Object.values(state.tags).find(t => t.name.toLowerCase() === key);
+      const tagObj = findTagMetaInsensitive(displayName);
       if (!tagObj || !tagObj.grouped) {
         candidates.push({ key, name: displayName, count: counts[key] });
       }
@@ -306,18 +315,31 @@ async function groupTransactionsUnderTag(tagName) {
   const unifiedColor = ensureTagColor(clean);
 
   for (const tx of state.transactions) {
-    if ((tx.tag || '').trim().toLowerCase() === key) {
-      tx.tag = clean; tx.tagColor = unifiedColor; await dbPutSafe('transactions', tx);
+    if ((tx.tag || 'General').trim().toLowerCase() === key) {
+      tx.tag = clean;
+      tx.tagColor = unifiedColor;
+      await dbPutSafe('transactions', tx);
     }
   }
   for (const pt of state.plannedExpenses) {
-    if ((pt.tag || '').trim().toLowerCase() === key) {
-      pt.tag = clean; pt.tagColor = unifiedColor; await dbPutSafe('planned_expenses', pt);
+    if ((pt.tag || 'General').trim().toLowerCase() === key) {
+      pt.tag = clean;
+      pt.tagColor = unifiedColor;
+      await dbPutSafe('planned_expenses', pt);
+    }
+  }
+
+  // Clean up any case-variant duplicate tag records
+  for (const existingName of Object.keys(state.tags)) {
+    if (existingName.trim().toLowerCase() === key && existingName !== clean) {
+      delete state.tags[existingName];
+      await dbDeleteSafe('tags', existingName);
     }
   }
 
   state.tags[clean] = { name: clean, color: unifiedColor, grouped: true, expanded: true, profileId: state.currentProfileId };
   await dbPutSafe('tags', state.tags[clean]);
+  delete state.dismissedGroupPrompts[key];
   state.pendingGroupCandidate = null;
   renderAppUI();
 }
@@ -518,43 +540,113 @@ function renderSavedTagsInSheet() {
 function renderModernProfilesInSettings() {
   const grid = document.getElementById('profilesCardsGrid');
   const countBadge = document.getElementById('profileCountBadge');
-  const renameInput = document.getElementById('renameProfileInput');
-  const activeAvatar = document.getElementById('activeProfileAvatarSettings');
   if (!grid) return;
 
-  const activeProf = state.profiles.find(p => p.id === state.currentProfileId) || state.profiles[0];
-  if (activeProf) {
-    if (renameInput && document.activeElement !== renameInput) renameInput.value = activeProf.name;
-    if (activeAvatar) activeAvatar.textContent = (activeProf.name || 'M').charAt(0).toUpperCase();
-  }
   if (countBadge) countBadge.textContent = `${state.profiles.length} ${state.profiles.length === 1 ? 'Profile' : 'Profiles'}`;
 
   grid.innerHTML = state.profiles.map(p => {
     const isAct = p.id === state.currentProfileId;
+    const isExp = p.id === state.expandedProfileId;
     const initial = (p.name || 'P').charAt(0).toUpperCase();
     return `
-      <div class="profile-item-card tactile-btn ${isAct ? 'active' : ''}" data-switch-profile="${p.id}">
-        <div class="profile-card-left">
-          <div class="profile-card-avatar">${escapeHtml(initial)}</div>
-          <div>
-            <div class="profile-card-name">${escapeHtml(p.name)}</div>
-            <div class="profile-card-sub">${p.theme === 'light' ? '☀ Day Mode' : '🌙 Night Mode'}</div>
+      <div class="profile-item-card ${isAct ? 'active' : ''} ${isExp ? 'expanded' : ''}" data-profile-card="${p.id}">
+        <button type="button" class="profile-card-main tactile-btn" data-toggle-profile="${p.id}">
+          <div class="profile-card-left">
+            <div class="profile-card-avatar">${escapeHtml(initial)}</div>
+            <div>
+              <div class="profile-card-name">${escapeHtml(p.name)}</div>
+              <div class="profile-card-sub">${p.theme === 'light' ? '☀ Day Mode' : '🌙 Night Mode'}</div>
+            </div>
           </div>
-        </div>
-        ${isAct ? '<span class="profile-active-pill">● Active</span>' : '<span class="profile-switch-pill">Switch</span>'}
+          <div class="profile-card-right">
+            ${isAct ? '<span class="profile-active-pill">● Active</span>' : '<span class="profile-switch-pill">Manage</span>'}
+            <span class="profile-expand-caret">▼</span>
+          </div>
+        </button>
+        ${isExp ? `
+          <div class="profile-card-drawer">
+            <div class="profile-edit-row">
+              <input type="text" class="profile-inline-name-input" data-edit-input="${p.id}" value="${escapeHtml(p.name)}" maxlength="28" autocomplete="off" placeholder="Profile name...">
+              <button type="button" class="profile-save-name-btn tactile-btn" data-save-profile-name="${p.id}">Save</button>
+            </div>
+            <div class="profile-drawer-actions">
+              ${!isAct ? `<button type="button" class="profile-activate-btn tactile-btn" data-activate-profile="${p.id}">Switch Active</button>` : ''}
+              <button type="button" class="profile-delete-btn tactile-btn" data-delete-profile="${p.id}">Delete Profile</button>
+            </div>
+          </div>
+        ` : ''}
       </div>
     `;
   }).join('');
 
-  grid.querySelectorAll('[data-switch-profile]').forEach(card => {
-    card.addEventListener('click', async () => {
-      const targetId = card.getAttribute('data-switch-profile');
-      if (targetId && targetId !== state.currentProfileId) {
-        state.currentProfileId = targetId;
+  grid.querySelectorAll('[data-toggle-profile]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-toggle-profile');
+      state.expandedProfileId = state.expandedProfileId === id ? null : id;
+      renderModernProfilesInSettings();
+    });
+  });
+
+  grid.querySelectorAll('[data-save-profile-name]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-save-profile-name');
+      const input = grid.querySelector(`[data-edit-input="${id}"]`);
+      const newName = (input ? input.value : '').trim();
+      if (!newName) return;
+      const target = state.profiles.find(x => x.id === id);
+      if (target) {
+        target.name = newName;
+        await dbPutSafe('profiles', target);
+        state.expandedProfileId = null;
+        await loadCurrentProfileData();
+        renderAppUI();
+      }
+    });
+  });
+
+  grid.querySelectorAll('[data-activate-profile]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-activate-profile');
+      if (id && id !== state.currentProfileId) {
+        state.currentProfileId = id;
+        state.expandedProfileId = null;
         localStorage.setItem('mimoni_profile_id', state.currentProfileId);
         await loadCurrentProfileData();
         renderAppUI();
       }
+    });
+  });
+
+  grid.querySelectorAll('[data-delete-profile]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-delete-profile');
+      if (state.profiles.length <= 1) {
+        alert("At least one profile is required. Use 'Wipe Active Profile' below to reset its data.");
+        return;
+      }
+      const target = state.profiles.find(x => x.id === id);
+      if (!target) return;
+      if (!confirm(`Delete profile "${target.name}" and all its data?`)) return;
+
+      const txs = await dbGetAllSafe('transactions');
+      for (const t of txs) if ((t.profileId || 'default') === id) await dbDeleteSafe('transactions', t.id);
+      const pls = await dbGetAllSafe('planned_expenses');
+      for (const p of pls) if ((p.profileId || 'default') === id) await dbDeleteSafe('planned_expenses', p.id);
+      const wts = await dbGetAllSafe('wallet_transactions');
+      for (const w of wts) if ((w.profileId || 'default') === id) await dbDeleteSafe('wallet_transactions', w.id);
+      const tags = await dbGetAllSafe('tags');
+      for (const tg of tags) if ((tg.profileId || 'default') === id) await dbDeleteSafe('tags', tg.name);
+      await dbDeleteSafe('settings', 'settings_' + id);
+      await dbDeleteSafe('profiles', id);
+
+      state.expandedProfileId = null;
+      if (state.currentProfileId === id) {
+        const remaining = state.profiles.filter(x => x.id !== id);
+        state.currentProfileId = remaining[0] ? remaining[0].id : 'default';
+        localStorage.setItem('mimoni_profile_id', state.currentProfileId);
+      }
+      await loadCurrentProfileData();
+      renderAppUI();
     });
   });
 }
@@ -647,7 +739,7 @@ function renderDedicatedTagsPage(ungroupedCandidates) {
   allItems.filter(i => !q || (i.tag||'').toLowerCase().includes(q) || (i.note||'').toLowerCase().includes(q)).forEach(item => {
     const rawName = (item.tag || 'General').trim();
     const lower = rawName.toLowerCase();
-    const tagMeta = state.tags[rawName] || Object.values(state.tags).find(t => t.name.toLowerCase() === lower);
+    const tagMeta = findTagMetaInsensitive(rawName);
     const isGrouped = tagMeta && tagMeta.grouped && tagCounts[lower] >= 2;
 
     if (isGrouped) {
@@ -1755,35 +1847,50 @@ function bindUIEvents() {
   });
   bindEvt('closeSettingsModalBtn', 'click', () => document.getElementById('settingsModalBackdrop').classList.add('hidden'));
 
-  // Day / Night Segmented Toggle Buttons
+  // Smooth Fluid Day / Night Toggle
+  let themeTransitionTimer = null;
   async function setProfileTheme(targetTheme) {
     const p = state.profiles.find(x => x.id === state.currentProfileId);
-    if (p) {
-      p.theme = targetTheme;
-      await dbPutSafe('profiles', p);
-      await loadCurrentProfileData();
-      renderAppUI();
+    if (!p || p.theme === targetTheme) return;
+    const isLight = targetTheme === 'light';
+
+    document.documentElement.classList.add('theme-transitioning');
+    document.body.classList.toggle('light-theme', isLight);
+    const themeMeta = document.getElementById('themeColorMeta');
+    if (themeMeta) themeMeta.setAttribute('content', isLight ? '#F2F4F8' : '#0B0D12');
+
+    const dnSwitch = document.getElementById('dayNightSwitch');
+    if (dnSwitch) dnSwitch.classList.toggle('is-day', isLight);
+    const dayBtn = document.getElementById('themeDayBtn');
+    const nightBtn = document.getElementById('themeNightBtn');
+    if (dayBtn && nightBtn) {
+      dayBtn.classList.toggle('active', isLight);
+      nightBtn.classList.toggle('active', !isLight);
     }
+
+    if (themeTransitionTimer) clearTimeout(themeTransitionTimer);
+    themeTransitionTimer = setTimeout(() => {
+      document.documentElement.classList.remove('theme-transitioning');
+    }, 460);
+
+    p.theme = targetTheme;
+    await dbPutSafe('profiles', p);
+    renderModernProfilesInSettings();
   }
   bindEvt('themeDayBtn', 'click', () => setProfileTheme('light'));
   bindEvt('themeNightBtn', 'click', () => setProfileTheme('dark'));
 
-  // Rename Active Profile (Main Profile or any profile)
-  bindEvt('saveProfileNameBtn', 'click', async () => {
-    const input = document.getElementById('renameProfileInput');
-    const newName = (input ? input.value : '').trim();
-    if (!newName) return;
-    const p = state.profiles.find(x => x.id === state.currentProfileId);
-    if (p) {
-      p.name = newName;
-      await dbPutSafe('profiles', p);
-      await loadCurrentProfileData();
+  // Group Together Tags Banner Buttons
+  bindEvt('confirmGroupTagBtn', 'click', async () => {
+    if (state.pendingGroupCandidate) {
+      await groupTransactionsUnderTag(state.pendingGroupCandidate.name);
+    }
+  });
+  bindEvt('dismissGroupTagBtn', 'click', () => {
+    if (state.pendingGroupCandidate) {
+      state.dismissedGroupPrompts[state.pendingGroupCandidate.key] = true;
+      state.pendingGroupCandidate = null;
       renderAppUI();
-      const btn = document.getElementById('saveProfileNameBtn');
-      if (btn) {
-        btn.textContent = 'Saved ✓';
-        setTimeout(() => { btn.textContent = 'Rename'; }, 1400);
-      }
     }
   });
 
@@ -1900,11 +2007,14 @@ function bindUIEvents() {
     const dtVal = document.getElementById('dateInputField').value;
     const ts = dtVal ? new Date(dtVal).getTime() : Date.now();
     
-    state.tags[tag] = { name: tag, color: state.currentTagColor, grouped: state.tags[tag] ? state.tags[tag].grouped : false, expanded: true, profileId: state.currentProfileId };
-    await dbPutSafe('tags', state.tags[tag]);
+    const existingTagMeta = findTagMetaInsensitive(tag);
+    const canonicalTag = existingTagMeta ? existingTagMeta.name : tag;
+    const tagCol = existingTagMeta && !state.editingTxId ? existingTagMeta.color : state.currentTagColor;
+    state.tags[canonicalTag] = { name: canonicalTag, color: tagCol, grouped: existingTagMeta ? !!existingTagMeta.grouped : false, expanded: existingTagMeta ? existingTagMeta.expanded !== false : true, profileId: state.currentProfileId };
+    await dbPutSafe('tags', state.tags[canonicalTag]);
 
     const tx = {
-      id: state.editingTxId || ('tx_' + Date.now()), amount, type: state.sheetMode, tag, tagColor: state.currentTagColor,
+      id: state.editingTxId || ('tx_' + Date.now()), amount, type: state.sheetMode, tag: canonicalTag, tagColor: tagCol,
       pocket: state.sheetPocket, note: document.getElementById('noteInputField').value,
       timestamp: isFinite(ts) ? ts : Date.now(), profileId: state.currentProfileId
     };
@@ -2061,13 +2171,49 @@ function bindUIEvents() {
     switchAppView('HOME'); 
   });
   
-  // Reconcile
+  // Reconcile with Live Difference Preview
+  function updateReconcileDiffPreview() {
+    const pocketEl = document.getElementById('reconcilePocketSelect');
+    const inputEl = document.getElementById('reconcileActualInput');
+    const valEl = document.getElementById('reconcileDiffValue');
+    if (!pocketEl || !inputEl || !valEl) return;
+    const cur = state.settings.currency || '₹';
+    const currentPocketBal = pocketEl.value === 'CASH'
+      ? (Number(state.settings.cashBalance) || 0)
+      : (Number(state.settings.bankBalance) || 0);
+    const raw = inputEl.value.trim();
+    valEl.classList.remove('pos', 'neg');
+    if (raw === '' || isNaN(parseFloat(raw))) {
+      valEl.textContent = `${cur}0.00`;
+      return;
+    }
+    const diff = Math.round((parseFloat(raw) - currentPocketBal) * 100) / 100;
+    if (diff > 0) {
+      valEl.textContent = `+${cur}${formatMoneyNumber(diff)}`;
+      valEl.classList.add('pos');
+    } else if (diff < 0) {
+      valEl.textContent = `−${cur}${formatMoneyNumber(Math.abs(diff))}`;
+      valEl.classList.add('neg');
+    } else {
+      valEl.textContent = `${cur}0.00`;
+    }
+  }
   bindEvt('reconcileOpenBtn', 'click', () => {
+    const pocketEl = document.getElementById('reconcilePocketSelect');
+    const inputEl = document.getElementById('reconcileActualInput');
+    if (pocketEl) pocketEl.value = state.activePocketFilter === 'CASH' ? 'CASH' : 'BANK';
+    if (inputEl) inputEl.value = '';
+    updateReconcileDiffPreview();
     document.getElementById('reconcileModalBackdrop').classList.remove('hidden');
   });
   bindEvt('closeReconcileModalBtn', 'click', () => {
     document.getElementById('reconcileModalBackdrop').classList.add('hidden');
   });
+  bindEvt('reconcileModalBackdrop', 'click', (e) => {
+    if (e.target.id === 'reconcileModalBackdrop') e.target.classList.add('hidden');
+  });
+  bindEvt('reconcileActualInput', 'input', updateReconcileDiffPreview);
+  bindEvt('reconcilePocketSelect', 'change', updateReconcileDiffPreview);
   bindEvt('reconcileForm', 'submit', async (e) => {
     e.preventDefault();
     const pocket = document.getElementById('reconcilePocketSelect').value;

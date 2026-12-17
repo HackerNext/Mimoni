@@ -37,6 +37,72 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Apply original MiMoni app icon & dark splash
+        run: |
+          python3 -c "import PIL" 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
+          python3 - << 'PYEOF'
+          from pathlib import Path
+          from PIL import Image
+
+          res = Path("android/app/src/main/res")
+          icon_main = Image.open("icons/icon-512.png").convert("RGBA")
+          maskable_path = Path("icons/icon-maskable-512.png")
+          icon_fg = Image.open(maskable_path if maskable_path.exists() else "icons/icon-512.png").convert("RGBA")
+
+          densities = {
+              "mdpi": (48, 108),
+              "hdpi": (72, 162),
+              "xhdpi": (96, 216),
+              "xxhdpi": (144, 324),
+              "xxxhdpi": (192, 432),
+          }
+
+          for d, (legacy_sz, fg_sz) in densities.items():
+              mdir = res / f"mipmap-{d}"
+              if not mdir.exists():
+                  continue
+              icon_main.resize((legacy_sz, legacy_sz), Image.LANCZOS).save(mdir / "ic_launcher.png")
+              icon_main.resize((legacy_sz, legacy_sz), Image.LANCZOS).save(mdir / "ic_launcher_round.png")
+              icon_fg.resize((fg_sz, fg_sz), Image.LANCZOS).save(mdir / "ic_launcher_foreground.png")
+
+          # Ensure adaptive icons use dark background + original foreground (no default Capacitor blue)
+          bg_xml = res / "values" / "ic_launcher_background.xml"
+          bg_xml.parent.mkdir(parents=True, exist_ok=True)
+          bg_xml.write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n'
+              '    <color name="ic_launcher_background">#0B0D12</color>\n'
+              '</resources>\n',
+              encoding="utf-8"
+          )
+
+          # Remove default Capacitor vector background drawable if present
+          for old_bg in res.glob("drawable*/ic_launcher_background.xml"):
+              old_bg.unlink()
+
+          adaptive_dir = res / "mipmap-anydpi-v26"
+          if adaptive_dir.exists():
+              adaptive_xml = (
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                  '    <background android:drawable="@color/ic_launcher_background"/>\n'
+                  '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
+                  '</adaptive-icon>\n'
+              )
+              (adaptive_dir / "ic_launcher.xml").write_text(adaptive_xml, encoding="utf-8")
+              (adaptive_dir / "ic_launcher_round.xml").write_text(adaptive_xml, encoding="utf-8")
+
+          for splash in res.rglob("splash.png"):
+              with Image.open(splash) as orig:
+                  w, h = orig.size
+              canvas = Image.new("RGBA", (w, h), (11, 13, 18, 255))
+              logo_sz = max(96, int(min(w, h) * 0.28))
+              logo = icon_main.resize((logo_sz, logo_sz), Image.LANCZOS)
+              canvas.paste(logo, ((w - logo_sz) // 2, (h - logo_sz) // 2), logo)
+              canvas.convert("RGB").save(splash)
+          print("Applied original MiMoni icons, adaptive icon XML, and dark splash screens")
+          PYEOF
+
       - name: Ensure Android SDK path & licenses
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"

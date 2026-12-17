@@ -326,39 +326,88 @@ html, body {
 }
 .theme-row-card .settings-card-info p { margin-bottom: 0; }
 
+/* Fluid Day/Night Theme Morphing & Sliding Switch */
+.theme-transitioning,
+.theme-transitioning *,
+.theme-transitioning *::before,
+.theme-transitioning *::after {
+  transition: background-color 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+              color 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
 .day-night-switch {
-  display: inline-flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   background: var(--bg-card);
   padding: 4px;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
   flex-shrink: 0;
+  isolation: isolate;
+}
+
+.dn-slider {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  height: calc(100% - 8px);
+  border-radius: 999px;
+  background: var(--mint-add);
+  box-shadow: 0 4px 14px rgba(46, 213, 115, 0.34);
+  transform: translateX(100%);
+  transition: transform 0.4s cubic-bezier(0.34, 1.42, 0.64, 1),
+              background-color 0.36s ease,
+              box-shadow 0.36s ease;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.day-night-switch.is-day .dn-slider {
+  transform: translateX(0%);
+  background: #FFA502;
+  box-shadow: 0 4px 14px rgba(255, 165, 2, 0.36);
 }
 
 .dn-pill {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  padding: 7px 13px;
+  padding: 7px 14px;
   border-radius: 999px;
   font-size: 0.76rem;
   font-weight: 800;
   cursor: pointer;
+  transition: color 0.32s ease, transform 0.16s var(--spring-ease);
+}
+
+.dn-pill svg {
+  transition: transform 0.44s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .dn-pill.active[data-theme="light"] {
-  background: #FFA502;
   color: #1A0E00;
-  box-shadow: 0 3px 10px rgba(255, 165, 2, 0.3);
+}
+
+.dn-pill.active[data-theme="light"] svg {
+  transform: rotate(90deg) scale(1.08);
 }
 
 .dn-pill.active[data-theme="dark"] {
-  background: var(--mint-add);
   color: #05150B;
-  box-shadow: 0 3px 10px rgba(46, 213, 115, 0.28);
+}
+
+.dn-pill.active[data-theme="dark"] svg {
+  transform: rotate(-16deg) scale(1.08);
 }
 
 /* Modern User Profiles Hub */
@@ -800,4 +849,176 @@ html, body {
 #flowBreakdownModalBackdrop {
   z-index: 80;
   pointer-events: auto;
+}
+
+/* ==================== RECONCILE MODAL POLISH ==================== */
+.reconcile-card {
+  padding: 20px;
+}
+.reconcile-header {
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.reconcile-header h2 {
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.reconcile-sub {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  line-height: 1.38;
+}
+.reconcile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.reconcile-form .input-group {
+  margin-bottom: 0;
+  gap: 6px;
+}
+.reconcile-form .input-group input,
+.reconcile-form .input-group select {
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: normal;
+}
+.select-field-wrap {
+  position: relative;
+  width: 100%;
+}
+.select-field-wrap select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 40px !important;
+  cursor: pointer;
+}
+.select-chevron {
+  position: absolute;
+  right: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+.reconcile-diff-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg-oled);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 2px 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+.reconcile-diff-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.reconcile-diff-value {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+.reconcile-diff-value.pos { color: var(--mint-add); }
+.reconcile-diff-value.neg { color: var(--coral-deduct); }
+
+/* ==================== SINGLE-CARD EXPANDABLE PROFILES ==================== */
+.profile-item-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  cursor: default;
+}
+.profile-card-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.profile-card-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.profile-expand-caret {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  transition: transform 0.25s var(--spring-ease);
+}
+.profile-item-card.expanded .profile-expand-caret {
+  transform: rotate(180deg);
+  color: var(--mint-add);
+}
+.profile-card-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-oled);
+  animation: flowCardPopIn 0.22s var(--spring-ease);
+}
+.profile-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.profile-edit-row input {
+  flex: 1;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 8px 11px;
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 700;
+  outline: none;
+}
+.profile-edit-row input:focus {
+  border-color: var(--border-focus);
+}
+.profile-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.profile-drawer-actions button {
+  flex: 1;
+  padding: 8px 10px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.profile-activate-btn {
+  background: var(--mint-bg);
+  border: 1px solid rgba(46, 213, 115, 0.45);
+  color: var(--mint-add);
+}
+.profile-delete-btn {
+  background: var(--coral-bg);
+  border: 1px solid rgba(235, 59, 90, 0.45);
+  color: var(--coral-deduct);
 }
